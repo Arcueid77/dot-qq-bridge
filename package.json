@@ -1,6 +1,6 @@
 {
   "name": "dot-qq-bridge",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "private": true,
   "type": "module",
   "description": "A single-owner QQ C2C to current-dot MCP Events bridge",
