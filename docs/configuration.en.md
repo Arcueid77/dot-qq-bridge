@@ -69,7 +69,9 @@ Use `reply_qq_media` for one final image, file or existing audio reply. PNG/JPEG
 
 If audio is unavailable, use an existing reference transcription or ask the sender to resend or use text. Signed links can expire. Real AMR bitstreams, unknown formats, video and quoted messages remain unsupported. File and audio interpretation also depends on the original dot's capabilities.
 
-Downloads use only HTTPS URLs from verified owner events on `multimedia.nt.qq.com`, `gchat.qpic.cn` and `c2cpicdw.qpic.cn`, without bot credentials or redirects. Direct requests retain public DNS/IP checks and original-host TLS validation; configured proxies remain in use. Other domains are not automatically approved. Audio is handled in memory. Resource links and reference transcription are encrypted and logically cleared after seven days; old SQLite pages, WAL and backups are not thereby physically erased.
+When QQ Gateway sends `content_type: "file"`, the bridge uses `application/octet-stream` and keeps the filename and original index. A file alone triggers a message event. For images and files, `attachment_available` indicates an eligible download URL. Reads still check authorization, response and size.
+
+Downloads accept only HTTPS URLs from verified messages on these exact hosts — `multimedia.nt.qq.com`, `multimedia.nt.qq.com.cn`, `grouptalk.c2c.qq.com`, `gchat.qpic.cn` and `c2cpicdw.qpic.cn`. Requests omit bot credentials and refuse redirects. Direct connections retain public DNS/IP checks and original-host TLS validation. Configured proxies remain in use. Audio stays in memory. Resource links and reference transcripts are encrypted and logically cleared after seven days. Old SQLite pages, WAL and backups may retain copies.
 
 Update the QQ backend and its router adapter together, then refresh the existing plugin catalog to discover `get_qq_attachment` and `reply_qq_media`. Preserve the database, storage key and single subscription. Media uses the existing encrypted queue; older versions cannot process these jobs. Follow the downgrade rules in [troubleshooting](troubleshooting.en.md).
 

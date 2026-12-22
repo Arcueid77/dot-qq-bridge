@@ -9,6 +9,8 @@ import { readConfig } from '../src/config.js';
 import { makePublicWebSocket } from '../src/gateway-network.js';
 import { fixtureGateway } from './gateway-helpers.js';
 import { harness, config, qqPayload, subscriptionParams } from './helpers.js';
+import { projectToolResult } from '../src/tunnel-adapter.js';
+import { providerUrl } from '../src/provider-network.js';
 
 async function setup(t, options = {}) {
   const f = await harness({ ...options, overrides: { qqTransport: 'gateway', ...options.overrides } });
@@ -16,6 +18,52 @@ async function setup(t, options = {}) {
   await f.subscribe(); await g.gateway.start(); g.hello(); g.ready(); return { f, ...g };
 }
 const message = (f, seq = 1, overrides = {}) => ({ ...qqPayload(f.now(), overrides), s: seq });
+
+for (const sample of [
+  { content_type: 'image/png', filename: 'sample.png', host: 'multimedia.nt.qq.com.cn', content: '',
+    type: 'image', mime: 'image/png', text: '[图片]', bytes: Buffer.from('89504e470d0a1a0a0000000049454e44ae426082', 'hex') },
+  { content_type: 'file', filename: 'sample.pdf', host: 'grouptalk.c2c.qq.com', content: undefined,
+    type: 'file', mime: 'application/octet-stream', text: '[文件]', bytes: Buffer.from('%PDF-1.4\n% synthetic\n%%EOF') }
+]) {
+  test(`Gateway delivers a standalone ${sample.type} and MCP reads only its bound QQ resource`, async t => {
+    const { content_type, filename, host, content, type, mime, text, bytes } = sample;
+    const url = `https://${host}/offline-fixture?key=private-fixture`;
+    const reads = [];
+    const { f, sockets } = await setup(t, { sendOverride: async (raw, options) => {
+      if (raw !== url) return;
+      reads.push(options);
+      return { status: 200, body: Buffer.from(bytes) };
+    } });
+    const event = message(f, 1, { content, attachments: [{ content_type, filename, url }] });
+    sockets[0].push(event);
+    sockets[0].push(event);
+    const { store } = f.app.bridge, message_id = event.d.id;
+    assert.equal(store.gatewaySession().lastSeq, 1);
+    assert.equal(store.message(message_id)?.attachments[0].mime, mime);
+    assert.equal(store.get('SELECT attachments FROM messages WHERE id=?', message_id).attachments.includes(host), false);
+    await f.app.bridge.tick();
+    assert.equal(f.deliveries.length, 1);
+    assert.equal(f.deliveries[0].data.text, text);
+    assert.equal(f.deliveries[0].data.attachments, 1);
+
+    const list = { name: 'get_qq_message', arguments: { message_id } };
+    const metadata = projectToolResult(list, (await f.postMcp('tools/call', list)).body.result, true);
+    assert.deepEqual(metadata.attachments, [{ index: 0, type, name: filename, attachment_available: true }]);
+    assert.equal(reads.length, 0);
+    const call = { name: 'get_qq_attachment', arguments: { message_id, attachment_index: 0 } };
+    const result = projectToolResult(call, (await f.postMcp('tools/call', call)).body.result, true);
+    assert.equal(result.value.mime_type, mime);
+    const block = result.content[1];
+    assert.equal(block.type, type === 'image' ? 'image' : 'resource');
+    assert.equal(block.data ?? block.resource.blob, bytes.toString('base64'));
+    assert.equal(JSON.stringify([f.deliveries, metadata, result]).includes('private-fixture'), false);
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0].method, 'GET');
+    assert.equal(reads[0].purpose, 'provider');
+    assert.deepEqual(reads[0].headers, { 'Accept-Encoding': 'identity' });
+    assert.equal(providerUrl(url, reads[0].hosts).hostname, host);
+  });
+}
 
 test('Gateway closes the authenticated MCP loop, rejects other senders and disables Webhook input', async t => {
   const { f, gateway, sockets, reports } = await setup(t);

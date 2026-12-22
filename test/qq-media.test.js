@@ -7,8 +7,8 @@ import {privateMkdtempSync} from '@dot-bridge/core/platform/test-fixtures.js';
 import {RICH_TOOL_RESULT} from '@dot-bridge/core/router/common.js';
 import {harness,qqPayload,config} from './helpers.js';
 import {incomingMessage,createQqClient} from '../src/qq.js';
-import {validateQqMedia,prepareQqUpload,QQ_UPLOAD_BYTES,QQ_RETAINED_MEDIA_BYTES} from '../src/qq-media.js';
-import {decodeVoice} from '../src/qq-audio.js';
+import {incomingMedia,mediaMetadata,validateQqMedia,prepareQqUpload,QQ_UPLOAD_BYTES,QQ_RETAINED_MEDIA_BYTES} from '../src/qq-media.js';
+import {decodeVoice,QQ_AUDIO_BYTES} from '../src/qq-audio.js';
 import {projectToolResult,qqAdapter} from '../src/tunnel-adapter.js';
 
 const id='fixture-message-1',cdn='https://multimedia.nt.qq.com',png=Buffer.from('89504e470d0a1a0a0000000049454e44ae426082','hex');
@@ -92,6 +92,78 @@ test('QQ text file excerpts remain bounded, explicitly truncated and bound to th
   assert.equal(raw.structuredContent.extraction_status,'truncated');assert.equal(raw.structuredContent.extracted_text,'a'.repeat(11999));
   const projected=projectToolResult(call,raw,true);assert.equal(Buffer.from(projected.content[1].resource.blob,'base64').toString(),source);
   const bad=structuredClone(raw);bad.structuredContent.extraction_status='unsupported';assert.throws(()=>projectToolResult(call,bad,true));
+});
+
+test('QQ file marker is narrow and preserves ordinary MIME, voice and empty-message handling',()=>{
+  for(const items of [undefined,[]]){
+    assert.deepEqual(incomingMedia(items),[]);
+    const now=Date.now(),event=qqPayload(now,{attachments:items});
+    const message=incomingMessage(event,config(),now);
+    assert.equal(message.text,event.d.content);
+    assert.equal(message.attachments,undefined);
+  }
+  const attachment={content_type:'file',filename:'voice.silk',url:'//grouptalk.c2c.qq.com/fixture'};
+  const [file]=incomingMedia([attachment]);
+  assert.deepEqual(file,{type:'file',name:'voice.silk',mime:'application/octet-stream',urls:['https://grouptalk.c2c.qq.com/fixture']});
+  assert.equal(incomingMedia([{...attachment,content_type:'application/octet-stream'}])[0].type,'audio');
+  assert.equal(incomingMedia([{...attachment,content_type:'APPLICATION/PDF'}])[0].mime,'application/pdf');
+  for(const content_type of [undefined,null,1,'','not-mime','file ','file\n','file;type=text','image/','image/png/extra','video/mp4']){
+    assert.equal(incomingMedia([{...attachment,content_type}]),null);
+  }
+  assert.equal(incomingMedia(Array(11).fill(attachment)),null);
+});
+
+test('mixed QQ attachments keep the caption and source indices, including unavailable links and voice',async t=>{
+  const fileUrl='https://grouptalk.c2c.qq.com/fixture',voiceUrl=cdn+'/voice',imageUrl='https://multimedia.nt.qq.com.cn/fixture';
+  const resources=new Map([[fileUrl,Buffer.from('fixture text')],[voiceUrl,wav()],[imageUrl,png]]);
+  const f=await harness({sendOverride:async url=>resources.has(url)?{status:200,body:Buffer.from(resources.get(url))}:undefined});t.after(f.close);
+  const attachments=[
+    {content_type:'file',filename:'blocked.pdf',url:'https://grouptalk.c2c.qq.com.invalid/fixture'},
+    {content_type:'image/png',filename:'图.png',url:imageUrl},
+    {content_type:'voice',voice_wav_url:voiceUrl,asr_refer_text:'fixture transcript'},
+    {content_type:'file',filename:'笔记.txt',url:fileUrl}
+  ];
+  await received(f,qqPayload(f.now(),{content:'Read these together',attachments}));
+  assert.equal(f.deliveries.length,1);
+  assert.equal(f.deliveries[0].data.text,'Read these together');
+  assert.equal(f.deliveries[0].data.attachments,4);
+  const result=(await tool(f,'get_qq_message')).body.result;
+  assert.deepEqual(projectToolResult({name:'get_qq_message',arguments:{message_id:id}},result,true).attachments,[
+    {index:0,type:'file',name:'blocked.pdf',attachment_available:false},
+    {index:1,type:'image',name:'图.png',attachment_available:true},
+    {index:2,type:'audio',transcript:'fixture transcript',audio_available:true},
+    {index:3,type:'file',name:'笔记.txt',attachment_available:true}
+  ]);
+  assert.equal((await tool(f,'get_qq_attachment',{attachment_index:0})).status,400);
+  for(const [index,url] of [[3,fileUrl],[1,imageUrl],[2,voiceUrl]]){
+    const call={name:'get_qq_attachment',arguments:{message_id:id,attachment_index:index}};
+    const raw=(await f.postMcp('tools/call',call)).body.result;
+    const {value,content}=projectToolResult(call,raw,true);
+    assert.equal(value.attachment_index,index);
+    assert.equal(content[1].data??content[1].resource.blob,resources.get(url).toString('base64'));
+  }
+  assert.deepEqual(f.requests.filter(r=>r.options.method==='GET').map(r=>r.url),[fileUrl,imageUrl,voiceUrl]);
+});
+
+test('new QQ CDNs require exact HTTPS destinations and reject redirects and oversized file responses',async t=>{
+  for(const host of ['multimedia.nt.qq.com.cn','grouptalk.c2c.qq.com']){
+    for(const url of ['http://'+host+'/x','https://sub.'+host+'/x','https://'+host+'.invalid/x',
+      'https://'+host+'@example.org/x','https://user@'+host+'/x','https://'+host+':8443/x',
+      'https://'+host+'/x#fragment','https://'+host+'./x','https://127.0.0.1/x','file:///fixture']){
+      const items=incomingMedia([{content_type:'file',filename:'blocked.txt',url}]);
+      assert.equal(mediaMetadata(items)[0].attachment_available,false);
+      assert.deepEqual(items[0].urls,[]);
+    }
+  }
+  const host='https://grouptalk.c2c.qq.com';
+  const f=await harness({sendOverride:async url=>{
+    if(url===host+'/redirect')return{status:302,headers:{location:host+'/next'},body:Buffer.from('redirect')};
+    if(url===host+'/oversize')return{status:200,body:Buffer.alloc(QQ_AUDIO_BYTES+1)};
+  }});t.after(f.close);
+  const attachments=['redirect','oversize'].map(path=>({content_type:'file',url:host+'/'+path}));
+  await received(f,qqPayload(f.now(),{content:'',attachments}));
+  for(const attachment_index of [0,1])assert.equal((await tool(f,'get_qq_attachment',{attachment_index})).status,400);
+  assert.deepEqual(f.requests.filter(r=>r.options.method==='GET').map(r=>r.url),attachments.map(a=>a.url));
 });
 
 test('owner image and file events persist private links while exposing only indexed metadata and bound MCP bytes',async t=>{

@@ -34,7 +34,10 @@ export function incomingMedia(items) {
     const voice=incomingVoice([item]);
     if(voice){result.push(voice[0]);continue;}
     if(!item||typeof item!=='object'||Array.isArray(item))return null;
-    const mime=typeof item.content_type==='string'?item.content_type.toLowerCase():'';
+    // QQ's generic file marker carries no MIME information. Keep the original
+    // type for voice detection above, even when a file has a SILK extension.
+    const contentType=typeof item.content_type==='string'?item.content_type.toLowerCase():'';
+    const mime=contentType==='file'?'application/octet-stream':contentType;
     if(!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)||mime.length>127||mime.startsWith('video/'))return null;
     const type=mime.startsWith('image/')?'image':'file';
     let name='';try{if(item.filename!==undefined){string(item.filename,255);if(!/[\r\n\u0000-\u001f\u007f]|\p{Surrogate}/u.test(item.filename))name=item.filename;}}catch{}

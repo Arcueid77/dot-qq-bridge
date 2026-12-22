@@ -34,7 +34,9 @@ QQ 组件仍使用 `MCP_CALLBACK_ALLOWED_HOSTS`。如果误填了新渠道使用
 
 音频下载或理解失败时，dot 可以使用已有参考转写；没有可用内容时应请你重发或改发文字。签名链接可能过期，真正的 AMR、视频、引用和未知格式仍不支持。文件解析和听取音频的能力还取决于原 dot；桥不会把未读懂的附件当成已理解。
 
-下载只接受已核验主人消息内的 HTTPS 资源，固定允许 `multimedia.nt.qq.com`、`gchat.qpic.cn`、`c2cpicdw.qpic.cn`。不向这些地址附加机器人令牌，不跟随重定向；直连保留公网 DNS/IP 和域名 TLS 检查，有既定代理时继续使用原代理策略。其他域名不会自动放行。音频只在内存中处理，地址与参考转写随消息加密保存并按七天规则逻辑清除；这不等于旧数据库页、WAL 或备份已经物理擦除。
+QQ 网关将附件标记为 `content_type: "file"` 时，桥按 `application/octet-stream` 处理，保留文件名和原序号。只发文件也会触发消息事件。图片或文件的 `attachment_available` 表示有符合策略的下载地址，实际读取时仍要检查授权、响应和大小。
+
+下载只接受已核验消息内的 HTTPS 资源，精确允许 `multimedia.nt.qq.com`、`multimedia.nt.qq.com.cn`、`grouptalk.c2c.qq.com`、`gchat.qpic.cn`、`c2cpicdw.qpic.cn`。请求不附加机器人令牌，不跟随重定向。直连保留公网 DNS/IP 和原域名 TLS 检查，有既定代理时继续使用原代理策略。音频只在内存中处理。地址与参考转写随消息加密保存，七天后按规则逻辑清理。旧数据库页、WAL 和备份可能仍保留副本。
 
 升级时，QQ 后端和加载 QQ 适配器的路由器需一起更新，再刷新原插件的工具目录，确认出现 `get_qq_attachment` 和 `reply_qq_media`。保留现有数据库、存储密钥和唯一订阅，不再开一套消费者。媒体计划沿用现有加密队列；旧版不能处理媒体回复，回滚要求见[运行排错](troubleshooting.md)。
 
