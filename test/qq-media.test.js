@@ -113,6 +113,33 @@ test('QQ file marker is narrow and preserves ordinary MIME, voice and empty-mess
   assert.equal(incomingMedia(Array(11).fill(attachment)),null);
 });
 
+test('bare QQ image markers still require recognized image bytes, regardless of filename',async t=>{
+  const f=await harness({sendOverride:async url=>{
+    if(url===cdn+'/picture')return{status:200,body:Buffer.from(png)};
+    if(url===cdn+'/invalid')return{status:200,body:Buffer.from('not an image')};
+  }});t.after(f.close);
+  const attachments=[
+    {content_type:'image',filename:'photo.jpg',url:cdn+'/picture'},
+    {content_type:'image',filename:'fake.png',url:cdn+'/invalid'}
+  ];
+  await received(f,qqPayload(f.now(),{content:'',attachments}));
+  assert.equal(f.deliveries[0]?.data.text,'[图片][图片]');
+  const image=(await tool(f,'get_qq_attachment',{attachment_index:0})).body.result;
+  assert.equal(image.structuredContent.mime_type,'image/png');
+  assert.equal(image.content[1].data,png.toString('base64'));
+  assert.equal((await tool(f,'get_qq_attachment',{attachment_index:1})).status,400);
+});
+
+test('QQ accepts simple MIME parameters but rejects malformed audio types and marker parameters',()=>{
+  const items=incomingMedia([{content_type:'text/plain; charset=UTF-8'},{content_type:'audio/ogg; codecs="opus"'}]);
+  assert.equal(items?.[0].mime,'text/plain');
+  assert.equal(items[1].type,'audio');
+  for(const content_type of ['audio/','audio/x\ninvalid','audio/ogg/extra','audio/x;','audio/'+'a'.repeat(122),
+    'image;type=png','image/png;bad','text/plain; charset=','file; charset=utf-8']){
+    assert.equal(incomingMedia([{content_type}]),null);
+  }
+});
+
 test('mixed QQ attachments keep the caption and source indices, including unavailable links and voice',async t=>{
   const fileUrl='https://grouptalk.c2c.qq.com/fixture',voiceUrl=cdn+'/voice',imageUrl='https://multimedia.nt.qq.com.cn/fixture';
   const resources=new Map([[fileUrl,Buffer.from('fixture text')],[voiceUrl,wav()],[imageUrl,png]]);
@@ -143,6 +170,25 @@ test('mixed QQ attachments keep the caption and source indices, including unavai
     assert.equal(content[1].data??content[1].resource.blob,resources.get(url).toString('base64'));
   }
   assert.deepEqual(f.requests.filter(r=>r.options.method==='GET').map(r=>r.url),[fileUrl,imageUrl,voiceUrl]);
+});
+
+test('QQ context includes all voice references in attachment order and clips without splitting emoji',async t=>{
+  const f=await harness();t.after(f.close);
+  const label='\n[QQ 语音参考转写] ';
+  const caption='caption';
+  const start=caption+label+'first'+label;
+  const second='a'.repeat(1998-start.length)+'🙂end';
+  await received(f,qqPayload(f.now(),{content:caption,attachments:[
+    {content_type:'file',filename:'attachment.txt'},
+    {content_type:'voice',asr_refer_text:'first'},
+    {content_type:'audio/silk',asr_refer_text:second}
+  ]}));
+  const call={name:'get_qq_context',arguments:{message_id:id}};
+  const result=projectToolResult(call,(await f.postMcp('tools/call',call)).body.result,true);
+  assert.equal(result.messages[0].text,start+'a'.repeat(1998-start.length)+'…');
+  assert.equal(result.truncated,true);
+  const original=(await tool(f,'get_qq_message')).body.result.structuredContent;
+  assert.equal(original.attachments[2].transcript,second);
 });
 
 test('new QQ CDNs require exact HTTPS destinations and reject redirects and oversized file responses',async t=>{

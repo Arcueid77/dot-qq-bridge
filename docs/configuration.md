@@ -34,7 +34,9 @@ QQ 组件仍使用 `MCP_CALLBACK_ALLOWED_HOSTS`。如果误填了新渠道使用
 
 音频下载或理解失败时，dot 可以使用已有参考转写；没有可用内容时应请你重发或改发文字。签名链接可能过期，真正的 AMR、视频、引用和未知格式仍不支持。文件解析和听取音频的能力还取决于原 dot；桥不会把未读懂的附件当成已理解。
 
-QQ 网关将附件标记为 `content_type: "file"` 时，桥按 `application/octet-stream` 处理，保留文件名和原序号。只发文件也会触发消息事件。图片或文件的 `attachment_available` 表示有符合策略的下载地址，实际读取时仍要检查授权、响应和大小。
+QQ 网关将附件标记为 `content_type: "file"` 时，桥按 `application/octet-stream` 处理，保留文件名和原序号。只发文件也会触发消息事件。标记为 `image` 的图片按实际下载的文件头识别格式。桥也接受带 `charset`、`codecs` 等简单参数的 MIME 类型。图片或文件的 `attachment_available` 表示有符合策略的下载地址，实际读取时仍要检查授权、响应和大小。
+
+混合附件中的语音参考转写按原顺序进入 `get_qq_context`。单条上下文超长时会截断并标记 `truncated`。可用 `get_qq_message` 逐项查看原参考转写。
 
 下载只接受已核验消息内的 HTTPS 资源，精确允许 `multimedia.nt.qq.com`、`multimedia.nt.qq.com.cn`、`grouptalk.c2c.qq.com`、`gchat.qpic.cn`、`c2cpicdw.qpic.cn`。请求不附加机器人令牌，不跟随重定向。直连保留公网 DNS/IP 和原域名 TLS 检查，有既定代理时继续使用原代理策略。音频只在内存中处理。地址与参考转写随消息加密保存，七天后按规则逻辑清理。旧数据库页、WAL 和备份可能仍保留副本。
 

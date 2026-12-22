@@ -69,7 +69,9 @@ Use `reply_qq_media` for one final image, file or existing audio reply. PNG/JPEG
 
 If audio is unavailable, use an existing reference transcription or ask the sender to resend or use text. Signed links can expire. Real AMR bitstreams, unknown formats, video and quoted messages remain unsupported. File and audio interpretation also depends on the original dot's capabilities.
 
-When QQ Gateway sends `content_type: "file"`, the bridge uses `application/octet-stream` and keeps the filename and original index. A file alone triggers a message event. For images and files, `attachment_available` indicates an eligible download URL. Reads still check authorization, response and size.
+When QQ Gateway sends `content_type: "file"`, the bridge uses `application/octet-stream` and keeps the filename and original index. A file alone triggers a message event. The bridge checks the downloaded file signature to identify the format of an `image` attachment. MIME types may include simple parameters such as `charset` and `codecs`. For images and files, `attachment_available` indicates an eligible download URL. Reads still check authorization, response and size.
+
+`get_qq_context` includes voice reference transcripts in attachment order, even alongside images and files. If an entry exceeds the context limit, the bridge clips it and marks the result `truncated`. Use `get_qq_message` to read the original transcripts individually.
 
 Downloads accept only HTTPS URLs from verified messages on these exact hosts — `multimedia.nt.qq.com`, `multimedia.nt.qq.com.cn`, `grouptalk.c2c.qq.com`, `gchat.qpic.cn` and `c2cpicdw.qpic.cn`. Requests omit bot credentials and refuse redirects. Direct connections retain public DNS/IP checks and original-host TLS validation. Configured proxies remain in use. Audio stays in memory. Resource links and reference transcripts are encrypted and logically cleared after seven days. Old SQLite pages, WAL and backups may retain copies.
 

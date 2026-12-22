@@ -17,12 +17,24 @@ export function voiceUrl(raw) {
   return destinationUrl(raw.startsWith('//') ? `https:${raw}` : raw, QQ_MEDIA_HOSTS).href;
 }
 
+// Gateway markers are whole values. For MIME input keep only the media type,
+// after checking the bounded value and any simple parameters (charset, codecs).
+export function attachmentContentType(raw) {
+  if (typeof raw !== 'string' || raw.length > 127) return null;
+  const [mime, ...parameters] = raw.toLowerCase().split(';');
+  if (!parameters.length && ['voice', 'image', 'file'].includes(mime)) return mime;
+  if (!/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(mime)) return null;
+  if (parameters.some(p => !/^ *[a-z0-9_-]+=(?:[a-z0-9.+_-]+|"[a-z0-9.+_, -]+")$/.test(p))) return null;
+  return mime;
+}
+
 export function incomingVoice(attachments) {
   if (attachments === undefined || (Array.isArray(attachments) && !attachments.length)) return [];
   if (!Array.isArray(attachments) || attachments.length !== 1) return null;
   const item = attachments[0];
   if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-  const mime = typeof item.content_type === 'string' ? item.content_type.toLowerCase() : '';
+  const mime = attachmentContentType(item.content_type);
+  if (!mime) return null;
   const extension = typeof item.filename === 'string' && /\.(silk|slk|slac|amr)$/i.test(item.filename);
   if (!(mime === 'voice' || mime.startsWith('audio/') || (mime === 'application/octet-stream' && extension))) return null;
   // Invalid or unsupported download links must not silence an otherwise valid

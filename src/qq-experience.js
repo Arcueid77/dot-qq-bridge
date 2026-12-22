@@ -134,9 +134,14 @@ export class QqExperience {
     for (const row of rows.slice(0, limit)) {
       const m = this.store.message(row.id), isMedia=this.store.get('SELECT format FROM qq_reply_options WHERE message_id=?',m.id)?.format==='media';
       const reply = this.store.replyStatus(m.id).status === 'sent' ? isMedia?'[媒体回复]':this.store.replyText(m.id) : null;
-      const transcript = m.attachments[0]?.transcript;
-      const transcriptText = transcript ? `${m.text}\n[QQ 语音参考转写] ${transcript}` : m.text;
-      const text = transcriptText?.length > 2000 ? transcriptText.slice(0,1999) + '…' : transcriptText;
+      let text = m.text;
+      for (const item of m.attachments) {
+        if (item.type === 'audio' && item.transcript) text += '\n[QQ 语音参考转写] ' + item.transcript;
+      }
+      if (text?.length > 2000) {
+        text = text.slice(0, 1999).replace(/[\uD800-\uDBFF]$/, '') + '…';
+        truncated = true;
+      }
       const size = (text?.length ?? 0) + (reply?.length ?? 0);
       if (size > budget) { truncated = true; break; }
       budget -= size;
