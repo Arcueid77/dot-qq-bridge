@@ -66,6 +66,14 @@ test('real SILK codec decodes synthetic voice (including QQ AMR wrapper) to play
     assert.equal(result.bytes.readUInt32LE(40),result.bytes.length-44);
   }
   assert.deepEqual((await decodeVoice(audio)).bytes,audio);
+  const clip=Buffer.from((await encode(wav(72000),0)).data);
+  for(const bytes of [clip,Buffer.concat([Buffer.from('#!AMR\n'),clip])]){
+    const segment=await decodeVoice(bytes,{range:{start_ms:1003,duration_ms:1000}});
+    assert.deepEqual(segment.decodedWindow,{duration:1000,more:true});
+    assert.equal(segment.bytes.length,48044);
+    const tail=await decodeVoice(bytes,{range:{start_ms:2500,duration_ms:1000}});
+    assert.equal(tail.decodedWindow.more,false);assert.equal(tail.bytes.length,24044);
+  }
   for(const bytes of [Buffer.alloc(0),Buffer.alloc(QQ_AUDIO_BYTES+1),Buffer.from('not audio'),Buffer.from('#!AMR\ninvalid')]) await assert.rejects(decodeVoice(bytes));
 });
 
@@ -90,6 +98,17 @@ test('voice persists encrypted, emits one event, exposes bounded native audio, a
   const projected=projectToolResult({name:'get_qq_attachment',arguments:{message_id:id,attachment_index:0}},result,true);
   assert.equal(projected[RICH_TOOL_RESULT],true);assert.equal(projected.content[1].type,'audio');
   assert.equal(projected.value.extracted_text,'这是一条合成语音');
+  const args={attachment_index:0,text_limit:3},name='get_qq_attachment';
+  const short=(await tool(f,name,args)).body.result;
+  assert.equal(short.content.length,1);
+  const page=projectToolResult({name,arguments:{message_id:id,...args}},short,true);
+  assert.deepEqual(page.next,{text_limit:3,text_offset:3});
+  const follow=(await tool(f,name,{attachment_index:0,...page.next})).body.result;
+  assert.equal(page.extracted_text+follow.structuredContent.extracted_text,'这是一条合成');
+  const timed=(await tool(f,name,{attachment_index:0,start_ms:0})).body.result;
+  assert.equal(timed.structuredContent.extraction_status,'unsupported');
+  assert.equal(timed.structuredContent.extracted_text,undefined);
+  assert.equal(timed.content.length,1);
   assert.equal((await f.reply(id,'已听到你的语音')).status,200);await f.app.bridge.tick();await f.reply(id,'已听到你的语音');await f.app.bridge.tick();
   assert.equal(f.sends.length,1);assert.ok(f.sends[0].url.includes(encodeURIComponent(f.config.ownerOpenid)));assert.equal(f.sends[0].body.msg_id,id);
 });

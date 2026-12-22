@@ -91,6 +91,14 @@ test('QQ text file excerpts remain bounded, explicitly truncated and bound to th
   const raw=(await tool(f,call.name,{attachment_index:0})).body.result;
   assert.equal(raw.structuredContent.extraction_status,'truncated');assert.equal(raw.structuredContent.extracted_text,'a'.repeat(11999));
   const projected=projectToolResult(call,raw,true);assert.equal(Buffer.from(projected.content[1].resource.blob,'base64').toString(),source);
+  assert.deepEqual(projected.value.next,{text_offset:11999});
+  const args={attachment_index:0,...projected.value.next},follow=(await tool(f,call.name,args)).body.result;
+  assert.equal(follow.content.length,1);
+  const tail=projectToolResult({...call,arguments:{message_id:id,...args}},follow,true);
+  assert.equal(tail.extraction_status,'complete');assert.equal(tail.next,undefined);
+  assert.equal(tail.extracted_text,'🙂more');
+  assert.throws(()=>projectToolResult(call,follow,true));
+  assert.equal((await tool(f,call.name,{...args,duration_ms:1000})).status,400);
   const bad=structuredClone(raw);bad.structuredContent.extraction_status='unsupported';assert.throws(()=>projectToolResult(call,bad,true));
 });
 

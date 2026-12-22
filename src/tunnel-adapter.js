@@ -1,3 +1,4 @@
+import {rangeFields,attachmentRange,checkRangeResult} from '@dot-bridge/core/channels/attachment-range.js';
 import {UPLOAD_RPC_BYTES} from '@dot-bridge/core/channels/uploads.js';
 import {isTaskTool,validateTaskArguments,projectTaskResult} from '@dot-bridge/core/channels/tasks.js';
 import {isSpeechTool,validateSpeechArguments,projectSpeechResult} from '@dot-bridge/core/channels/speech.js';
@@ -74,10 +75,14 @@ export function projectToolResult(call,result,live) {
       return {message_id:call.arguments.message_id,messages,truncated:value.truncated};
     }
     if (call.name === 'get_qq_attachment') {
-      object(value,['message_id','attachment_index','type','mime_type','size','extracted_text','extraction_status'],['message_id','attachment_index','type','mime_type','size']);
+      object(value,['message_id','attachment_index','type','mime_type','size','extracted_text','extraction_status','next'],['message_id','attachment_index','type','mime_type','size']);
       if(value.message_id!==call.arguments.message_id || !Number.isSafeInteger(value.attachment_index)||value.attachment_index<0||value.attachment_index>9 || value.attachment_index!==call.arguments.attachment_index || !['image','audio','file'].includes(value.type) ||
         !(value.type==='audio'?QQ_AUDIO_MIMES.includes(value.mime_type):value.type==='image'?['image/png','image/jpeg','image/webp','image/gif'].includes(value.mime_type):value.mime_type==='application/octet-stream') || !Number.isSafeInteger(value.size) || value.size<1 || value.size>QQ_AUDIO_BYTES ||
         !Array.isArray(result.content) || result.content.length<1 || result.content.length>2)throw unavailable();
+      if(value.extracted_text!==undefined)boundedString(value.extracted_text,12000,{multiline:true});
+      if(value.extraction_status!==undefined&&!['complete','unsupported','truncated'].includes(value.extraction_status))throw unavailable();
+      if(['complete','truncated'].includes(value.extraction_status)!==(typeof value.extracted_text==='string')||(value.type==='image'&&value.extracted_text!==undefined))throw unavailable();
+      if(checkRangeResult(call.arguments,value,result.content))return {...value};
       const blocks=result.content.filter(block=>block.type!=='text');if(blocks.length!==1)throw unavailable();
       const block=blocks[0];let encoded,content;
       if(value.type==='file'){
@@ -89,10 +94,7 @@ export function projectToolResult(call,result,live) {
       const bytes=Buffer.from(encoded,'base64');
       try { if(bytes.length!==value.size || bytes.toString('base64')!==encoded || (value.type==='audio'&&audioMime(bytes)!==value.mime_type) || (value.type==='image'&&imageMime(bytes)!==value.mime_type))throw unavailable(); }
       finally { bytes.fill(0); }
-      if(value.extracted_text!==undefined)boundedString(value.extracted_text,12000,{multiline:true});
-      if(value.extraction_status!==undefined&&!['complete','unsupported','truncated'].includes(value.extraction_status))throw unavailable();
-      if(['complete','truncated'].includes(value.extraction_status)!==(typeof value.extracted_text==='string')||(value.type==='image'&&value.extracted_text!==undefined))throw unavailable();
-      const projected={message_id:value.message_id,attachment_index:value.attachment_index,type:value.type,mime_type:value.mime_type,size:value.size,...(value.extraction_status?{extraction_status:value.extraction_status}:{}),...(value.extracted_text?{extracted_text:value.extracted_text}:{})};
+      const projected={message_id:value.message_id,attachment_index:value.attachment_index,type:value.type,mime_type:value.mime_type,size:value.size,...(value.next?{next:value.next}:{}),...(value.extraction_status?{extraction_status:value.extraction_status}:{}),...(value.extracted_text?{extracted_text:value.extracted_text}:{})};
       return {[RICH_TOOL_RESULT]:true,value:projected,content:[{type:'text',text:JSON.stringify(projected)},content]};
     }
     if (call.name === 'get_qq_message') {
@@ -138,10 +140,11 @@ export const qqAdapter=Object.freeze({
   if(isChoiceTool('qq',name))return validateChoiceArguments('qq',name,args);
   if(name==='reply_qq_media'){validateQqMedia(args);return {...args};}
    if(name==='reply_qq_attachment')return validateQqAttachmentReply(args);
-  const fields={get_qq_message:['message_id'],get_qq_attachment:['message_id','attachment_index'],begin_qq_reply:['message_id'],get_qq_context:['message_id','limit'],
+  const fields={get_qq_message:['message_id'],get_qq_attachment:['message_id','attachment_index',...Object.keys(rangeFields)],begin_qq_reply:['message_id'],get_qq_context:['message_id','limit'],
     reply_to_qq:['message_id','text','format','delivery_mode'],append_qq_reply:['message_id','sequence','text']}[name];
   if(!fields)throw unavailable();
   object(args,fields,name==='reply_to_qq'?['message_id','text']:name==='append_qq_reply'?['message_id','sequence','text']:name==='get_qq_attachment'?['message_id','attachment_index']:['message_id']);boundedString(args.message_id,256);
+  if(name==='get_qq_attachment')attachmentRange(args);
   if(name==='get_qq_attachment'&&(!Number.isSafeInteger(args.attachment_index)||args.attachment_index<0||args.attachment_index>9))throw new BridgeError('Invalid QQ attachment index');
   if(args.text!==undefined){boundedString(args.text,30000,{multiline:true});if(!args.text.trim())throw new BridgeError('Invalid reply text');}
   if(args.delivery_mode!==undefined&&!['auto','file'].includes(args.delivery_mode))throw new BridgeError('Invalid reply delivery mode');

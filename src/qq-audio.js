@@ -1,4 +1,4 @@
-import {createSilkDecoder} from '@dot-bridge/core/audio/silk.js';
+import {createSilkDecoder,decodeSilkWindow} from '@dot-bridge/core/audio/silk.js';
 import {isSilk} from 'silk-wasm';
 import {MAX_MEDIA_BYTES,MAX_MEDIA_BASE64} from '@dot-bridge/core/channels/media.js';
 import { BridgeError, plainText } from './common.js';
@@ -68,6 +68,9 @@ export async function decodeVoice(input,options={}) {
   if (!Buffer.isBuffer(input) || !input.length || input.length > QQ_AUDIO_BYTES) throw new BridgeError('QQ voice size refused');
   const mime = audioMime(input);
   if (mime) return { bytes: Buffer.from(input), mime };
+  if(options.range?.start_ms!==undefined||options.range?.duration_ms!==undefined){
+    return {...await decodeSilkWindow(input,options.range,decodeSilk),mime:'audio/wav'};
+  }
   // A worker isolates the decoder from the gateway heartbeat and can be stopped
   // on timeout. No media file, shell command, model API or persistent key is used.
   try{return{bytes:await decodeSilk(input,options),mime:'audio/wav'};}
@@ -76,7 +79,7 @@ export async function decodeVoice(input,options={}) {
 
 export function createVoiceReader(send) {
   let active = 0;
-  return async (message, index, authorize, {forReply=false}={}) => {
+  return async (message, index, authorize, {forReply=false,range}={}) => {
     authorize();
     const item = message.attachments?.[index];
     if (index !== 0 || !item || !item.urls.length) throw new BridgeError('QQ voice audio unavailable; use its reference transcript or ask the sender for text');
@@ -104,7 +107,7 @@ export function createVoiceReader(send) {
               const check=await decodeVoice(payload);try{authorize();}finally{check.bytes.fill(0);}
             }
             decoded={bytes:Buffer.from(mime==='audio/silk'?payload:input),mime};
-          }else decoded = await decodeVoice(input);
+          }else decoded = await decodeVoice(input,{range});
           authorize();
           return decoded;
         } catch (error) {

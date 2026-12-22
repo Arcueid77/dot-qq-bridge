@@ -1,3 +1,4 @@
+import {rangeFields,attachmentRange,excerpt,isRange} from '@dot-bridge/core/channels/attachment-range.js';
 import {legacyExperienceStatus} from '@dot-bridge/core/channels/legacy-experience-status.js';
 import {LegacyManagement} from '@dot-bridge/core/channels/legacy-management.js';
 import { randomBytes } from 'node:crypto';
@@ -269,7 +270,7 @@ export class Bridge {
         }
         if (params.name === 'get_qq_attachment') {
           const deadline = Date.now() + 40000;
-          object(params.arguments, ['message_id', 'attachment_index'], ['message_id', 'attachment_index']); string(params.arguments.message_id, 256);
+          object(params.arguments, ['message_id', 'attachment_index',...Object.keys(rangeFields)], ['message_id', 'attachment_index']); string(params.arguments.message_id, 256);
           const index=params.arguments.attachment_index;
           if (!Number.isSafeInteger(index)||index<0||index>9) throw new BridgeError('Invalid QQ attachment index');
           const authorize = () => {
@@ -277,12 +278,19 @@ export class Bridge {
             if (principal.validUntil <= this.clock() || current.expires <= this.clock() || current.text === null) throw new BridgeError('QQ voice authorization expired', { code: -32012 });
             return current;
           };
-          const source = authorize(), media = await this.readVoice(source, index, authorize);
+          const source=authorize(),item=source.attachments[index];
+          const range=attachmentRange(params.arguments,item?.type);
+          const media=await this.readVoice(source,index,authorize,{range});
           try {
-            const type=source.attachments[index].type;
-            const extracted = type==='audio'?(source.attachments[index]?.transcript ? { extracted_text: source.attachments[index].transcript, extraction_status: 'complete' } : await transcribeAudio(media.bytes, { authorize, deadline })):type==='file'?await readableDocument(media.bytes,{mimeType:media.mime,authorize,deadline}):{};
+            const type=item.type;
+            const reference=item.transcript&&range.start_ms===undefined&&range.duration_ms===undefined;
+            let extracted={};
+            if(type==='audio')extracted=reference?excerpt(item.transcript,range)
+              :await transcribeAudio(media.bytes,{authorize,deadline,range,decodedWindow:media.decodedWindow});
+            else if(type==='file')extracted=await readableDocument(media.bytes,{mimeType:media.mime,authorize,deadline,range});
             authorize();
             const value = { message_id: params.arguments.message_id, attachment_index: index, type, mime_type: media.mime, size: media.bytes.length, ...extracted };
+            if(isRange(range))return toolResult(value);
             const data=media.bytes.toString('base64');
             const block=type==='file'?{type:'resource',resource:{uri:`qq-attachment:${hash(`${source.id}:${index}`).slice(0,32)}`,mimeType:media.mime,blob:data}}:{type,mimeType:media.mime,data};
             return { ...toolResult(value), content: [{ type: 'text', text: JSON.stringify(value) }, block] };
