@@ -2,7 +2,11 @@
 
 ## Current documentation baseline
 
-Component 0.9.1 consumes reviewed core 0.12.0. Metadata, `vendor/core-release.json` and the lockfile identify its source/artifact. Local checks on 2026-11-11 used Node 24.22.2: Windows passed 271 tests; Linux passed 263 with eight Windows-only skips. Remote CI and real-account acceptance were not run for this batch.
+[DotBridge 0.11.0](https://github.com/Arcueid77/dot-bridge/blob/v0.11.0/components.lock.json) pins this provider at 0.11.0 and core at 0.15.0. Linux and Windows CI passed. See `package.json`, `vendor/core-release.json` and the lockfile for provenance. Owner chats have completed round trips. After the 0.10.3 file event and image download fixes, image and PDF messages each received one reply. A resent PDF yielded text. The 0.11.0 gateway, subscription and attachment schema were checked on a running server. Long document and voice continuation still need live chat tests.
+
+## Checks on 2026-11-11
+
+Local checks on 2026-11-11 used Node 24.22.2: Windows passed 271 tests; Linux passed 263 with eight Windows-only skips.
 
 The one-message experiment now enforces its grant at both tool and provider entrypoints while preserving the router's fixed catalog contract. Streaming, media, choices and proactive sends cannot bypass the single fixed-text reply. Docker's default command reaches service preflight and exits nonzero without configuration. New regressions reproduced three failures on previous source and passed after the fix. The command entry was tested; a complete container build and run remain unverified.
 
@@ -78,4 +82,4 @@ Use **Squash and merge** if one consolidated feature commit is preferable. Avoid
 
 Release artifacts expose the `adapter`, `config`, `server`, `runtime/live` and `runtime/readiness` subpaths. The distribution installs pinned artifacts; provider implementation remains owned here. Packages contain runtime code, documentation and the pinned core artifact, excluding local configuration, databases and test data. These are versioned source-distribution packages, not yet published to the npm registry.
 
-QQ owner notifications reuse the durable outbox in core 0.9.0. `test/owner-outbound.test.js` covers default denial, sends without an inbound subscription, restart recovery, editing/cancellation, response budgets, explicit rejection and unknown ACKs. The actual sibling QQ/Lark catalog integration is in `packages/dot-bridge-tunnel/test/sibling-contract.test.js`. Explicit rejection persists as `rejected` and pauses recurrence; unknown outcomes remain `uncertain`. These synthetic checks do not establish actual QQ application eligibility, quota or delivery.
+QQ owner notifications reuse the durable outbox introduced in core 0.9.0. `test/owner-outbound.test.js` covers default denial, sends without an inbound subscription, restart recovery, editing/cancellation, response budgets, explicit rejection and unknown ACKs. The actual sibling QQ/Lark catalog integration is in `packages/dot-bridge-tunnel/test/sibling-contract.test.js`. Explicit rejection persists as `rejected` and pauses recurrence; unknown outcomes remain `uncertain`. These synthetic checks do not establish actual QQ application eligibility, quota or delivery.

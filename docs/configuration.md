@@ -26,13 +26,13 @@ QQ 组件仍使用 `MCP_CALLBACK_ALLOWED_HOSTS`。如果误填了新渠道使用
 
 直接给同一个机器人发送图片、语音或文件即可。dot 先读取附件列表，再按序号读取需要的内容；附件始终属于这条本人私聊消息，不能用一个网址或文件路径让桥代为下载其他内容。
 
-每条消息最多读取 10 个附件，每个最多 5 MiB。`get_qq_message` 列出附件；`get_qq_attachment(message_id, attachment_index)` 读取指定附件，序号从 0 开始。图片支持 PNG、JPEG、GIF、WebP；文件以 MCP resource 返回。语音优先取 QQ 的 WAV，失败时尝试原文件；SILK 在本机解码成 WAV，也可读取 MP3、Ogg。SILK 最长两分钟。QQ 的参考转写可能听错，不能当作新的授权。
+每条消息最多读取 10 个附件，每个最多 5 MiB。`get_qq_message` 列出附件；`get_qq_attachment(message_id, attachment_index)` 读取指定附件，序号从 0 开始。图片支持 PNG、JPEG、GIF、WebP；文件以 MCP resource 返回。语音优先取 QQ 的 WAV，失败时尝试原文件；SILK 在本机解码成 WAV，也可读取 MP3、Ogg。较长 SILK 可按时间分段读取。QQ 的参考转写可能听错，不能当作新的授权。
 
-可以用 `reply_qq_media` 回复一张图片、一个文件或一段已有音频，每条原消息只能选一种最终回复。图片为 PNG/JPEG；原生语音接受 SILK 或 16 位单声道 PCM WAV，WAV 会在本机转成 SILK，最长两分钟。每个回复附件最多 5 MiB，这是当前采用的官方直传方式的限制。其他音频可以作为文件发送；桥本身不把文字合成为语音，也不创建外部下载链接。已经开始的文字流要用文字完成，不能中途换成媒体。
+可以用 `reply_qq_media` 回复一张图片、一个文件或一段已有音频，每条原消息只能选一种最终回复。图片为 PNG/JPEG；原生语音接受 SILK 或 16 位单声道 PCM WAV，WAV 会在本机转成 SILK，最长两分钟。每个回复附件最多 5 MiB，这是当前采用的官方直传方式的限制。其他音频可以作为文件发送。启用本地合成后也可用 `reply_qq_speech` 将文字转成语音。已经开始的文字流要用文字完成，不能中途换成媒体。
 
 本地保留的媒体回复密文总量上限为 64 MiB，包含发送结果不明的记录。达到上限时拒绝新媒体入队；已存在的相同回复仍可查状态。不要删除记录或把 `uncertain` 改成待发来释放空间，按保留规则和原会话核对结果处理。
 
-音频下载或理解失败时，dot 可以使用已有参考转写；没有可用内容时应请你重发或改发文字。签名链接可能过期，真正的 AMR、视频、引用和未知格式仍不支持。文件解析和听取音频的能力还取决于原 dot；桥不会把未读懂的附件当成已理解。
+签名链接可能过期。音频不可用时可查看 QQ 附带的参考转写。真正的 AMR 码流、视频及未知格式仍受限。引用只从同一授权会话和订阅代次的保留记录中读取。
 
 QQ 网关将附件标记为 `content_type: "file"` 时，桥按 `application/octet-stream` 处理，保留文件名和原序号。只发文件也会触发消息事件。标记为 `image` 的图片按实际下载的文件头识别格式。桥也接受带 `charset`、`codecs` 等简单参数的 MIME 类型。图片或文件的 `attachment_available` 表示有符合策略的下载地址，实际读取时仍要检查授权、响应和大小。
 
@@ -50,7 +50,7 @@ QQ 网关将附件标记为 `content_type: "file"` 时，桥按 `application/oct
 
 在后端环境文件设置 `DOT_BRIDGE_AUDIO_TRANSCRIPTION=local-whisper`、`DOT_BRIDGE_WHISPER_BINARY` 和 `DOT_BRIDGE_WHISPER_MODEL`。后两项为已安装、root 所有且服务用户不可修改的 whisper-cli 和多语言模型绝对路径；依赖 `/usr/bin/ffmpeg`、`prlimit`、`flock`。两个后端复用原 `BRIDGE_LOCK_DIRECTORY`，同一时刻只转写一条。音频只经过内存管道，不上传到外部转写服务，也不需要 API key。
 
-本地转写限 5 MiB、两分钟音频和 28 秒处理时间，返回最多 12000 字符。繁忙、超时或听不清时请重发较短语音或文字，不把参考转写当作准确原文。升级后刷新现有插件工具目录，不新建订阅。
+附件上限为 5 MiB。用 `get_qq_attachment` 指定 `start_ms=0` 可从头分段转写，`duration_ms` 默认 15 秒，可选 1 至 120 秒。每次识别最多运行 28 秒。QQ 的参考转写也可按字符续读。SILK 每次最多解码 100 秒。保留原消息和附件序号，按返回的 `next` 继续，静音段也可能有下一段。没有可用结果时检查依赖、锁和超时，必要时请发送者重发。
 
 从已安装的 core 包中编译 `audio/no-core-dump.c`，把生成的共享库放到同样受保护的运行目录，并设置 `DOT_BRIDGE_AUDIO_GUARD` 为其绝对路径。这个小组件禁止音频进程生成内存转储，避免系统崩溃收集器保存语音；缺少它时不执行本地转写。
 
@@ -76,7 +76,9 @@ QQ 正文保留期在代码中为七天；可读历史上下文不延长 QQ 被�
 
 主动发送仅使用凭据中的本人 openid，不带旧 `msg_id`、`event_id` 或被动 `msg_seq`；发送和保存提醒独立于入站订阅及网关连接。普通收消息仍需原 dot 的有效事件订阅。
 
-可用工具为 `check_qq_outbound`、`send_qq_message`、`schedule_qq_message`、`list_qq_scheduled_messages`、`get_qq_outbound`、`update_qq_scheduled_message`、`cancel_qq_scheduled_message`。每条最多 2000 字符，提醒支持一次、每天、每周，必须带明确时区；重复提醒必须有结束时间，最长一年。固定文字由桥持久保存并到点发送，动态生成内容由原 dot 的真实定时任务生成后调用发送工具。
+用 `check_qq_outbound` 查看开关，`send_qq_message` 立即发送，`schedule_qq_message` 保存一次、每天、每周、工作日或固定间隔提醒。单条最多 2000 字符，需明确时区，重复安排必须指定一年内的结束时间。动态内容由原 dot 的定时任务生成。
+
+`list_qq_scheduled_messages` 和 `get_qq_outbound` 查询编号与版本。修改、暂停、恢复和取消分别用 `update_qq_scheduled_message`、`pause_qq_scheduled_message`、`resume_qq_scheduled_message` 和 `cancel_qq_scheduled_message`。`get_qq_reminder_history` 可查看最近 20 次尝试。
 
 `pending` 为已入队，`sent` 为平台 ACK。明确权限或额度拒绝显示 `rejected`，原因分别为 `provider_permission_denied`、`provider_quota_exhausted` 或 `provider_rejected`，重复提醒随之暂停。超时、丢失或畸形 ACK、5xx 保持 `uncertain`，重启和同幂等键重试都不会再发。先核对平台与原聊天，再由本人决定后续处理。
 
@@ -85,4 +87,4 @@ QQ 正文保留期在代码中为七天；可读历史上下文不延长 QQ 被�
 
 ## 本人私聊管理命令
 
-`/help`、`/status`、`/queue`、`/subscription`、`/cancel [编号]` 使用共享 core 的加密持久控制队列。取消尚未发送的桥回复，保留发送中及结果不明状态。标准模式可显式设置 `DOT_BRIDGE_OWNER_MANAGEMENT=1`，让管理连接在 dot 订阅缺失时保持可用；普通消息收到订阅状态提示。原 dot 的停止、重置和审批在原平台处理。更多配置见[统一交互说明](https://github.com/Arcueid77/dot-bridge/blob/main/docs/new-channels.md#聊天内维护)。
+`/help`、`/status`、`/queue`、`/subscription`、`/cancel [编号]` 使用共享 core 的加密持久控制队列。取消尚未发送的桥回复，保留发送中及结果不明状态。标准模式可显式设置 `DOT_BRIDGE_OWNER_MANAGEMENT=1`，让管理连接在 dot 订阅缺失时保持可用；普通消息收到订阅状态提示。原 dot 的停止、重置和审批在原平台处理。更多配置见[统一交互说明](https://github.com/Arcueid77/dot-bridge/blob/main/docs/new-channels.md#聊天内维护)。 本人还可用 `/tasks` 列出近期任务，用 `/result 编号` 查询已保存的结果。

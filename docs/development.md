@@ -2,7 +2,11 @@
 
 ## 当前文档基线 / Current documentation baseline
 
-组件 0.9.1 使用固定 core 0.12.0，版本和源 SHA 以 `package.json`、`vendor/core-release.json` 及锁文件为准。2026-11-11 本地 Node 24.22.2 检查通过：Windows 271 项测试通过；Linux 263 项通过、8 项 Windows 专用测试跳过。本轮尚未运行远程 CI 或真实账号验收。
+组件 0.11.0 与 core 0.15.0 已纳入 [DotBridge 0.11.0](https://github.com/Arcueid77/dot-bridge/blob/v0.11.0/components.lock.json)，Linux 和 Windows CI 通过。源码与构建包以 `package.json`、`vendor/core-release.json` 和锁文件为准。已有本人私聊往返记录。0.10.3 修复了纯文件事件和图片下载，实测图片、PDF 均收到一次回复，重发的 PDF 提取出文字。 0.11.0 已核对运行网关、订阅和附件参数，长文档与语音续读待真实私聊复测。
+
+## 2026-11-11 验证记录
+
+2026-11-11 本地 Node 24.22.2 检查通过：Windows 271 项测试通过；Linux 263 项通过、8 项 Windows 专用测试跳过。
 
 本次修复在单消息实验的工具调用与平台发送两层限制权限，保留聚合器要求的固定目录格式；流式、媒体、选项及主动发送不能绕开一次固定文字回复。Docker 默认命令进入正式服务配置检查，缺配置时非零退出。新增回归在旧源码复现 3 个失败，修复后通过。命令入口已检查，完整容器构建与运行尚未验证。
 
@@ -80,4 +84,4 @@ gh pr merge PR_NUMBER --rebase
 
 发布构建包提供 `adapter`、`config`、`server`、`runtime/live` 和 `runtime/readiness` 子路径。总仓库按固定版本安装这些构建包；平台实现仍在本仓库维护。包内只包含运行代码、说明和固定 core 构建包，不包含本机配置、数据库或测试数据。当前包用于版本化源码发行，尚未发布到 npm registry。
 
-QQ 本人主动文字和提醒复用 core 0.9.0 的持久 outbox。`test/owner-outbound.test.js` 覆盖默认关闭、无入站订阅发送、重启恢复、编辑取消、目录／列表响应预算、平台拒绝和未知 ACK；`packages/dot-bridge-tunnel/test/sibling-contract.test.js` 使用实际同级 QQ／飞书后端核对扩展目录。明确拒绝保存为 `rejected` 并暂停，其他结果不明仍为 `uncertain`。本次测试采用合成应用和网络注入，真实 QQ 账号的主动资格、额度和消息送达另行核验。
+QQ 本人主动文字和提醒复用 core 0.9.0 引入的持久 outbox。`test/owner-outbound.test.js` 覆盖默认关闭、无入站订阅发送、重启恢复、编辑取消、目录／列表响应预算、平台拒绝和未知 ACK；`packages/dot-bridge-tunnel/test/sibling-contract.test.js` 使用实际同级 QQ／飞书后端核对扩展目录。明确拒绝保存为 `rejected` 并暂停，其他结果不明仍为 `uncertain`。本次测试采用合成应用和网络注入，真实 QQ 账号的主动资格、额度和消息送达另行核验。

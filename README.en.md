@@ -2,19 +2,21 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-Connect an official QQ bot's owner-only private chat to your existing OpenAI dot, which replies in that same conversation through the official Secure MCP Tunnel. No model API is used.
+Connect the official QQ bot to your existing OpenAI dot through the official Secure MCP Tunnel. The bridge replies in the source conversation. It accepts the owner's private chat by default and mentions in explicitly configured groups.
 
 Clone only this repository. A pinned `@dot-bridge/core` distribution is included in `vendor/`; neither Feishu nor core source checkouts are required.
 
 
 Received attachments can be reused by their source-message index, without copying Base64 through the model. Platform format, size and media-configuration limits still apply. Plain UTF-8 and BOM-marked UTF-16 documents include bounded text excerpts; truncated excerpts are explicitly marked and the original file remains available.
 
+Use `get_qq_attachment` to read more text by `text_offset`, PDF pages or Office XML parts. With local Whisper enabled, use `start_ms` and `duration_ms` for audio. Keep the original `message_id` and `attachment_index` and pass every field from `next` into the next call. Stop when access expires or `next` is absent.
+
 ## Capabilities
 
 - Owner C2C text, images, voice and files, retained context, Markdown and answers up to 30000 characters.
 - A native input notification when processing starts, plus native updates to one reply.
 - Durable queues, deduplication and restart recovery; uncertain sends are never automatically resent.
-- Optional owner-only proactive text and once/daily/weekly reminders, reusing encrypted state. Disabled by default; verify actual QQ application eligibility and quota before enabling. See [configuration](docs/configuration.en.md#owner-proactive-text-and-saved-reminders).
+- Optional owner-only proactive text and one-time, daily, weekly, weekday and interval reminders, reusing encrypted state. Disabled by default; verify actual QQ application eligibility and quota before enabling. See [configuration](docs/configuration.en.md#owner-proactive-text-and-saved-reminders).
 - Reply with images, files or existing audio; PCM WAV is converted locally to QQ SILK. Incoming attachments are capped at 5 MiB and outgoing attachments at 5 MiB.
 - The original dot interprets voice, using QQ WAV resources or local SILK decoding. Audio replies can use existing bytes or the optional protected local speech synthesizer.
 - Selected official QQ group mentions use protected membership rules. Owner C2C is the default; guild channels and video keep their separate provider limits. When the platform supplies a quote ID, retained quoted content is resolved only within the same owner and subscription generation; missing references never fetch another conversation.

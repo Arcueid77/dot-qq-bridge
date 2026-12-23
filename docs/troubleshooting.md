@@ -49,7 +49,11 @@ systemctl start dot-bridge-qq.service
 | 启动拒绝私有文件 | 检查绝对路径、最终运行用户、0700/0600 或 Windows DACL、单链接、无 symlink/reparse point；不要放宽校验 |
 | callback policy pending | 从原 dot 真实订阅流程获取地址，仅批准精确主机；不猜地址或使用通配符 |
 | callback transport pending | 检查标准直连或已批准代理是否有受支持 adapter；不能用环境标记伪造验证或绕过必要代理 |
+| 纯文件或图片没有进入 QQ 事件 | 核对 QQ 组件版本至少为 0.10.3。用 `get_qq_message` 查看附件和 `attachment_available`，再检查地址有效期与下载状态，保留精确主机和 HTTPS 校验 |
 | 工具缺失 | 核对聚合器所注册渠道、live 设置及原插件目录；刷新同一插件，保留原 dot |
+| 工具有名字但无法续读 | 刷新原插件，核对 `get_qq_attachment` 是否有 `page`、`text_offset`、`start_ms`，并沿用原附件序号和 `next` 的全部字段 |
+| PDF 没有文字 | 用运行账号在 Linux 上执行 `/usr/bin/python3 -I -B -c "import pypdf"`，检查 guard 和原件是否含文字层。过期后请重发 |
+| 语音片段没有文字 | 先看有无 `next`，静音段仍可能继续。核对本地 Whisper、FFmpeg、共享锁及时间范围 |
 | 事件已投递但没回复 | callback 2xx 只是异步接收；检查原 dot 任务运行、权限、所有批次 message_id、读取/回复工具调用及回复期限 |
 | pending 增长 | 查订阅、网络、限流和容量，不盲目增加消费者 |
 | uncertain | 官方 ACK 不确定或发送中断；保留状态，核对本人会话，禁止自动重发或改成 pending |
