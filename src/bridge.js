@@ -17,10 +17,10 @@ import { transcribeAudio } from '@dot-bridge/core/audio';
 import {readableDocument} from '@dot-bridge/core/channels/document-process.js';
 import {inspectLegacyRuntimeStatus,legacySubscriptionDiagnostics} from '@dot-bridge/core/channels/legacy-status.js';
 import {trackSubscriptionAttempt} from '@dot-bridge/core/channels/status.js';
-import {OwnerOutbox,isOutboundTool,OUTBOUND_INSTRUCTIONS} from '@dot-bridge/core/channels/outbound.js';
+import {OwnerOutbox,isOutboundTool,outboundIdFor,OUTBOUND_INSTRUCTIONS} from '@dot-bridge/core/channels/outbound.js';
 import {BridgeError as CoreBridgeError} from '@dot-bridge/core/router/common.js';
 import {SourceUploads,isUploadTool} from '@dot-bridge/core/channels/uploads.js';
-import {isChoiceTool,validateChoiceArguments} from '@dot-bridge/core/channels/choices.js';
+import {SourceChoices,isChoiceTool,validateChoiceArguments} from '@dot-bridge/core/channels/choices.js';
 import {qqRoute} from './qq-routing.js';
 import {TaskLedger,isTaskTool} from '@dot-bridge/core/channels/tasks.js';
 import {LegacyConversationQueue} from '@dot-bridge/core/channels/legacy-conversation-queue.js';
@@ -54,8 +54,18 @@ export class Bridge {
         return {deadline: message.expires, retainUntil: message.received + (config.textRetentionMs ?? 604800000),
           scope: message.groupOpenid ? 'configured' : 'owner', replyState: this.experience.replyStatus(id).status};
       }});
+    this.choices = new SourceChoices({db: this.store.db, seal: (v, a) => this.store.vault.seal(v, a), open: (v, a) => this.store.vault.open(v, a), clock,
+      authorize: id => this.store.authorizeMessage(id, this.config.principal, this.clock()),
+      authorizeProactive: () => {
+        if (this.config.tunnelServiceReadinessOnly || !ownerConfigured(this.config) || !this.store.activeSubscription(this.clock())) {
+          throw new BridgeError('QQ proactive choice authorization is unavailable', {code: -32012});
+        }
+      }});
     this.outbox = new OwnerOutbox({channel:'qq',db:this.store.db,seal:(value,aad)=>this.store.vault.seal(value,aad),open:(value,aad)=>this.store.vault.open(value,aad),
-      enabled:config.outboundEnabled===true,clock,available:()=>ownerConfigured(this.config),send:args=>this.qq.sendOwnerMessage(args)});
+      enabled:config.outboundEnabled===true,clock,available:()=>ownerConfigured(this.config),
+      send:async args=>({id:await this.qq.sendOwnerMessage(args),conversationId:this.config.ownerOpenid}),
+      onChoicesSent:(outboundId,receipt)=>this.choices.bindPrompt('proactive:'+outboundId,receipt?.id),
+      onChoicesRejected:outboundId=>this.choices.revoke('proactive:'+outboundId)});
     this.experience = new QqExperience(this);
     this.queue = new LegacyConversationQueue({store: this.store, policy: config.interaction?.queue, clock, ErrorType: BridgeError,
       key: message => qqRoute(config,message)?.key, status: id => this.experience.replyStatus(id)});
@@ -114,6 +124,20 @@ export class Bridge {
     if (!message || this.store.get('SELECT id FROM messages WHERE outbound_id=?', message.id)) {
       if (checkpoint) this.store.recordGatewayCheckpoint(checkpoint, this.clock());
       return 'ignored';
+    }
+    const alreadySeen = this.store.get('SELECT id FROM messages WHERE id=? OR source_event_id=?', message.id, replayId);
+    if (!alreadySeen && !message.groupOpenid && !message.attachments?.length && /^(?:[1-9]|10)$/u.test((message.text ?? '').trim())) {
+      const matched = this.choices.selectByNumber({senderId: message.owner, conversationId: message.owner, text: message.text});
+      if (matched.accepted) {
+        let text = matched.text;
+        if (matched.reminder) {
+          let outcome;
+          try { outcome = this.outbox.call(`${matched.reminder.action}_qq_scheduled_message`, {outbound_id: matched.reminder.outbound_id, expected_revision: matched.reminder.expected_revision}).status; }
+          catch (error) { if (!(error instanceof CoreBridgeError)) throw error; outcome = 'refused'; }
+          text += `\n提醒 ${matched.reminder.outbound_id} · ${outcome}`;
+        }
+        message.text = text;
+      }
     }
     return this.store.ingest(message, replayId, this.clock(), checkpoint);
   }
@@ -238,7 +262,36 @@ export class Bridge {
           }
         }
         if(isChoiceTool('qq',params.name)){
-          const args=validateChoiceArguments('qq',params.name,params.arguments);
+          let args;
+          try { args = validateChoiceArguments('qq', params.name, params.arguments); }
+          catch (error) {
+            if (error instanceof CoreBridgeError) throw new BridgeError('QQ choice request refused', {status: error.status, code: error.code});
+            throw error;
+          }
+          if (params.name === 'send_qq_choices') {
+            try {
+              this.outbox.permit();
+              for (const choice of args.choices) {
+                if (choice.reminder) {
+                  const current = this.outbox.call('get_qq_outbound', {outbound_id: choice.reminder.outbound_id});
+                  if (current.revision !== choice.reminder.expected_revision) {
+                    throw new BridgeError('Reminder changed; refresh before offering controls', {code: -32013, status: 409});
+                  }
+                }
+              }
+              const outboundId = outboundIdFor('qq', args.idempotency_key);
+              const created = this.choices.createProactive(outboundId, {senderId: this.config.ownerOpenid, conversationId: this.config.ownerOpenid, chatType: 'private'}, args, {mode: 'numbered'});
+              try {
+                return toolResult(this.outbox.enqueueChoices(args, created.plan, {expires: created.expires}));
+              } catch (error) {
+                if (created.created) this.choices.revoke('proactive:' + outboundId);
+                throw error;
+              }
+            } catch (error) {
+              if (error instanceof CoreBridgeError) throw new BridgeError('QQ owner outbound request refused', {status: error.status, code: error.code, data: error.data});
+              throw error;
+            }
+          }
           const message=this.store.authorizeMessage(args.message_id,principal.id,this.clock());
           const text=args.text+'\n\n'+args.choices.map((choice,index)=>`${index+1}. ${choice.label}`).join('\n');
           const value=this.experience.queueReply(message.id,text,principal.id,this.clock());
